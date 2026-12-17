@@ -35,6 +35,17 @@ command = "/usr/local/bin/mackerel-plugin-elasticsearch -endpoint http://localho
 
 [取得失敗時の設計判断](docs/adr/0001-cluster-health.md)
 
+## 監視項目の追加
+
+`-extended` を指定すると、同じ応答から次の 4 グラフに 6 系列を追加します。API の呼び出しは 1 回のままです。追加項目が欠けると既存の Shard も含めて全系列が欠測になるため、有効にする前にコマンドを手動で実行し、12 系列が出力されることを確認してください。
+
+| グラフ | 項目 | 単位 |
+|---|---|---|
+| `availability` | 稼働中の Shard の割合 | % |
+| `nodes` | 全ノード数、データノード数 | 台 |
+| `tasks` | 保留タスク数、処理中のフェッチ数 | 件 |
+| `queue` | タスクの最長待ち時間 | ミリ秒 |
+
 ## 開発時の確認
 
 ```sh

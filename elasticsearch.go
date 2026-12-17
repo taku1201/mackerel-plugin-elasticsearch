@@ -14,8 +14,9 @@ import (
 )
 
 type ElasticsearchPlugin struct {
-	Client Client
-	prefix string
+	Client   Client
+	prefix   string
+	extended bool
 }
 
 func (p ElasticsearchPlugin) FetchMetrics() (map[string]float64, error) {
@@ -56,8 +57,8 @@ func decodeMetrics(body []byte, graphs map[string]plugin.Graphs) (map[string]flo
 
 func (p ElasticsearchPlugin) GraphDefinition() map[string]plugin.Graphs {
 	label := cases.Title(language.Und).String(p.MetricKeyPrefix())
-	return map[string]plugin.Graphs{
-		"shards": {Label: label + " Shards", Unit: "integer", Metrics: []plugin.Metrics{
+	graphs := map[string]plugin.Graphs{
+		"shards": {Label: label + " Shards", Unit: plugin.UnitInteger, Metrics: []plugin.Metrics{
 			{Name: "active_primary_shards", Label: "active primary shards"},
 			{Name: "active_shards", Label: "active shards", Stacked: true},
 			{Name: "delayed_unassigned_shards", Label: "delayed unassigned shards", Stacked: true},
@@ -66,6 +67,24 @@ func (p ElasticsearchPlugin) GraphDefinition() map[string]plugin.Graphs {
 			{Name: "unassigned_shards", Label: "unassigned shards", Stacked: true},
 		}},
 	}
+	if !p.extended {
+		return graphs
+	}
+	graphs["availability"] = plugin.Graphs{Label: label + " Shard Availability", Unit: plugin.UnitPercentage, Metrics: []plugin.Metrics{
+		{Name: "active_shards_percent_as_number", Label: "active shards"},
+	}}
+	graphs["nodes"] = plugin.Graphs{Label: label + " Nodes", Unit: plugin.UnitInteger, Metrics: []plugin.Metrics{
+		{Name: "number_of_nodes", Label: "nodes"},
+		{Name: "number_of_data_nodes", Label: "data nodes"},
+	}}
+	graphs["tasks"] = plugin.Graphs{Label: label + " Cluster Tasks", Unit: plugin.UnitInteger, Metrics: []plugin.Metrics{
+		{Name: "number_of_pending_tasks", Label: "pending tasks"},
+		{Name: "number_of_in_flight_fetch", Label: "in-flight fetches"},
+	}}
+	graphs["queue"] = plugin.Graphs{Label: label + " Queue Waiting Time", Unit: plugin.UnitMilliseconds, Metrics: []plugin.Metrics{
+		{Name: "task_max_waiting_in_queue_millis", Label: "max waiting time"},
+	}}
+	return graphs
 }
 
 func (p ElasticsearchPlugin) MetricKeyPrefix() string {
@@ -81,8 +100,9 @@ func Do() {
 		endpoint = flag.String("endpoint", "", "endpoint of Elasticsearch")
 		username = flag.String("username", "", "username of Elasticsearch")
 		password = flag.String("password", "", "password of Elasticsearch")
+		extended = flag.Bool("extended", false, "Include shard availability, nodes, tasks and queue waiting time")
+		timeout  = flag.Duration("timeout", 10*time.Second, "HTTP request timeout")
 	)
-	timeout := flag.Duration("timeout", 10*time.Second, "HTTP request timeout")
 	flag.Parse()
 	u, err := url.Parse(*endpoint)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
@@ -100,6 +120,7 @@ func Do() {
 			username: *username,
 			password: *password,
 		},
-		prefix: *prefix,
+		prefix:   *prefix,
+		extended: *extended,
 	}).Run()
 }

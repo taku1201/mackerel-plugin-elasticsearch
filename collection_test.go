@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	plugin "github.com/mackerelio/go-mackerel-plugin"
@@ -116,5 +117,73 @@ func TestMetadata(t *testing.T) {
 		if m.Stacked != (i != 0) || m.Diff {
 			t.Fatal(m)
 		}
+	}
+}
+
+func TestExtended(t *testing.T) {
+	var requests atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		fmt.Fprint(w, strings.TrimSuffix(validHealth, "}")+`,"active_shards_percent_as_number":87.5,"number_of_nodes":7,"number_of_data_nodes":6,"number_of_pending_tasks":8,"number_of_in_flight_fetch":9,"task_max_waiting_in_queue_millis":11}`)
+	}))
+	defer s.Close()
+	for _, extended := range []bool{false, true} {
+		requests.Store(0)
+		args := []string{"-endpoint", s.URL, fmt.Sprintf("-extended=%t", extended)}
+		meta, diag, code := runWithMeta(t, "1", args...)
+		if code != 0 {
+			t.Fatal(diag)
+		}
+		_, data, _ := strings.Cut(meta, "\n")
+		var def plugin.GraphDef
+		if err := json.Unmarshal([]byte(data), &def); err != nil {
+			t.Fatal(err)
+		}
+		out, diag, code := runCLI(t, args...)
+		if code != 0 || requests.Load() != 1 {
+			t.Fatalf("requests=%d code=%d stderr=%s", requests.Load(), code, diag)
+		}
+		want := map[string]string{}
+		for name, g := range def.Graphs {
+			for _, m := range g.Metrics {
+				want[name+"."+m.Name] = g.Unit
+			}
+		}
+		expected := 6
+		if extended {
+			expected = 12
+			for key, tc := range map[string]struct{ unit, value string }{
+				"availability.active_shards_percent_as_number": {"percentage", "87.500000"},
+				"nodes.number_of_nodes":                        {"integer", "7"},
+				"nodes.number_of_data_nodes":                   {"integer", "6"},
+				"tasks.number_of_pending_tasks":                {"integer", "8"},
+				"tasks.number_of_in_flight_fetch":              {"integer", "9"},
+				"queue.task_max_waiting_in_queue_millis":       {"milliseconds", "11"},
+			} {
+				if want["elasticsearch."+key] != tc.unit || !strings.Contains(out, "elasticsearch."+key+"\t"+tc.value+"\t") {
+					t.Errorf("unexpected %s: %s", key, out)
+				}
+			}
+		}
+		if len(want) != expected {
+			t.Fatal(want)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			key, _, _ := strings.Cut(line, "\t")
+			if want[key] == "" {
+				t.Fatal(line)
+			}
+			delete(want, key)
+		}
+		if len(want) != 0 {
+			t.Fatal(want)
+		}
+	}
+}
+
+func TestMissingExtendedMetric(t *testing.T) {
+	p := ElasticsearchPlugin{extended: true}
+	if _, err := decodeMetrics([]byte(validHealth), p.GraphDefinition()); err == nil {
+		t.Fatal("accepted missing extended metrics")
 	}
 }
