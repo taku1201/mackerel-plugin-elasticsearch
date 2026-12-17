@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type Client interface {
@@ -14,6 +15,7 @@ type Client interface {
 }
 
 type ElasticsearchClient struct {
+	timeout  time.Duration
 	endpoint string
 	username string
 	password string
@@ -27,17 +29,21 @@ type ElasticsearchClientMock struct {
 
 func (c *ElasticsearchClient) GetClusterHealth() ([]byte, error) {
 	client := &http.Client{
+		Timeout:       c.timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
 				InsecureSkipVerify: true,
 			},
 		},
 	}
-	req, err := http.NewRequest("GET", strings.Join([]string{c.endpoint, "_cluster", "health"}, "/"), nil)
+	req, err := http.NewRequest(http.MethodGet, c.endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create cluster health request: %w", err)
 	}
-	req.SetBasicAuth(c.username, c.password)
+	if c.username != "" || c.password != "" {
+		req.SetBasicAuth(c.username, c.password)
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return nil, err

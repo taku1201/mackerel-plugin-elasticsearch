@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
+	"time"
 
 	plugin "github.com/mackerelio/go-mackerel-plugin"
 	"golang.org/x/text/cases"
@@ -128,23 +128,21 @@ func Do() {
 		username = flag.String("username", "", "username of Elasticsearch")
 		password = flag.String("password", "", "password of Elasticsearch")
 	)
-	r := regexp.MustCompile("https?://(.*)/?")
+	timeout := flag.Duration("timeout", 10*time.Second, "HTTP request timeout")
 	flag.Parse()
-	if !r.MatchString(*endpoint) {
-		flag.Usage()
-		fmt.Println("endpoint must be set")
+	u, err := url.Parse(*endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		fmt.Fprintln(os.Stderr, "endpoint must be an HTTP or HTTPS URL without credentials, query or fragment")
 		os.Exit(1)
-	} else {
-		parsedUrl, err := url.Parse(*endpoint)
-		if err != nil {
-			fmt.Println(err)
-			return
-		}
-		*endpoint = strings.Join([]string{parsedUrl.Scheme, "://", parsedUrl.Host}, "")
+	}
+	if *timeout <= 0 {
+		fmt.Fprintln(os.Stderr, "timeout must be positive")
+		os.Exit(1)
 	}
 	plugin.NewMackerelPlugin(&ElasticsearchPlugin{
 		Client: &ElasticsearchClient{
-			endpoint: *endpoint,
+			endpoint: u.JoinPath("_cluster", "health").String(),
+			timeout:  *timeout,
 			username: *username,
 			password: *password,
 		},
