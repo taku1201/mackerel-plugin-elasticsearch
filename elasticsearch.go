@@ -20,13 +20,26 @@ type ElasticsearchPlugin struct {
 }
 
 func (p ElasticsearchPlugin) FetchMetrics() (map[string]float64, error) {
-	clusterHealth := &ClusterHealth{}
-	client := p.Client
-	body, err := client.GetClusterHealth()
+	body, err := p.Client.GetClusterHealth()
 	if err != nil {
-		fmt.Printf("error: %v", err)
+		return nil, fmt.Errorf("fetch cluster health: %w", err)
 	}
-	json.Unmarshal(body, &clusterHealth)
+	var clusterHealth ClusterHealth
+	if err := json.Unmarshal(body, &clusterHealth); err != nil {
+		return nil, fmt.Errorf("decode cluster health: %w", err)
+	}
+	if clusterHealth.TimedOut {
+		return nil, fmt.Errorf("cluster health timed out")
+	}
+	var fields map[string]*json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return nil, err
+	}
+	for _, metric := range p.GraphDefinition()["shards"].Metrics {
+		if fields[metric.Name] == nil {
+			return nil, fmt.Errorf("missing or null shard metric: %s", metric.Name)
+		}
+	}
 	return map[string]float64{
 		"active_primary_shards":            clusterHealth.ActivePrimaryShards,
 		"active_shards_percent_as_number":  clusterHealth.ActiveShardsPercentAsNumber,

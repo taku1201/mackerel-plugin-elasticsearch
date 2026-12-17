@@ -33,17 +33,21 @@ func (c *ElasticsearchClient) GetClusterHealth() ([]byte, error) {
 			},
 		},
 	}
-	req, _ := http.NewRequest("GET", strings.Join([]string{c.endpoint, "_cluster", "health"}, "/"), nil)
+	req, err := http.NewRequest("GET", strings.Join([]string{c.endpoint, "_cluster", "health"}, "/"), nil)
+	if err != nil {
+		return nil, fmt.Errorf("create cluster health request: %w", err)
+	}
 	req.SetBasicAuth(c.username, c.password)
 	res, err := client.Do(req)
 	if err != nil {
-		fmt.Println(err)
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("cluster health: HTTP %d", res.StatusCode)
+	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		fmt.Println(err)
 		return nil, err
 	}
 	return body, nil
