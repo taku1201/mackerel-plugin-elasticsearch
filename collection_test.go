@@ -2,6 +2,7 @@ package elasticsearch
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	plugin "github.com/mackerelio/go-mackerel-plugin"
 )
 
 const validHealth = `{"status":"red","active_primary_shards":1,"active_shards":2,"delayed_unassigned_shards":0,"initializing_shards":3,"relocating_shards":4,"unassigned_shards":5}`
@@ -24,8 +27,13 @@ func TestPluginProcess(t *testing.T) {
 
 func runCLI(t *testing.T, args ...string) (string, string, int) {
 	t.Helper()
+	return runWithMeta(t, "", args...)
+}
+
+func runWithMeta(t *testing.T, meta string, args ...string) (string, string, int) {
+	t.Helper()
 	cmd := exec.Command(os.Args[0], append([]string{"-test.run=^TestPluginProcess$", "--"}, args...)...)
-	cmd.Env = append(os.Environ(), "ES_TEST_CLI=1", "MACKEREL_AGENT_PLUGIN_META=")
+	cmd.Env = append(os.Environ(), "ES_TEST_CLI=1", "MACKEREL_AGENT_PLUGIN_META="+meta)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
@@ -86,6 +94,27 @@ func TestShardOutput(t *testing.T) {
 		}
 		if len(want) != 0 {
 			t.Fatal(want)
+		}
+	}
+}
+
+func TestMetadata(t *testing.T) {
+	out, diag, code := runWithMeta(t, "1", "-endpoint", "http://localhost:1", "-metric-key-prefix", "custom")
+	header, data, ok := strings.Cut(out, "\n")
+	if !ok || code != 0 || header != "# mackerel-agent-plugin" {
+		t.Fatal(out, diag)
+	}
+	var def plugin.GraphDef
+	if err := json.Unmarshal([]byte(data), &def); err != nil {
+		t.Fatal(err)
+	}
+	g := def.Graphs["custom.shards"]
+	if len(def.Graphs) != 1 || len(g.Metrics) != 6 || g.Unit != "integer" || g.Label != "Custom Shards" {
+		t.Fatal(def)
+	}
+	for i, m := range g.Metrics {
+		if m.Stacked != (i != 0) || m.Diff {
+			t.Fatal(m)
 		}
 	}
 }

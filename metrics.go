@@ -17,3 +17,20 @@ type ClusterHealth struct {
 	TaskMaxWaitingInQueueMillis float64 `json:"task_max_waiting_in_queue_millis"`
 	ActiveShardsPercentAsNumber float64 `json:"active_shards_percent_as_number"`
 }
+
+func (clusterHealth ClusterHealth) metrics() map[string]float64 {
+	return map[string]float64{
+		"active_primary_shards":            clusterHealth.ActivePrimaryShards,
+		"active_shards_percent_as_number":  clusterHealth.ActiveShardsPercentAsNumber,
+		"active_shards":                    clusterHealth.ActiveShards,
+		"delayed_unassigned_shards":        clusterHealth.DelayedUnassignedShards,
+		"initializing_shards":              clusterHealth.InitializingShards,
+		"number_of_data_nodes":             clusterHealth.NumberOfDataNodes,
+		"number_of_in_flight_fetch":        clusterHealth.NumberOfInFlightFetch,
+		"number_of_nodes":                  clusterHealth.NumberOfNodes,
+		"number_of_pending_tasks":          clusterHealth.NumberOfPendingTasks,
+		"relocating_shards":                clusterHealth.RelocatingShards,
+		"task_max_waiting_in_queue_millis": clusterHealth.TaskMaxWaitingInQueueMillis,
+		"unassigned_shards":                clusterHealth.UnassignedShards,
+	}
+}
