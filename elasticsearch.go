@@ -1,6 +1,7 @@
 package elasticsearch
 
 import (
+	"crypto/x509"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -103,10 +104,20 @@ func Do() {
 		extended = flag.Bool("extended", false, "Include shard availability, nodes, tasks and queue waiting time")
 		timeout  = flag.Duration("timeout", 10*time.Second, "HTTP request timeout")
 	)
+	var roots *x509.CertPool
+	flag.Func("ca-file", "PEM file of trusted CAs for HTTPS verification", func(path string) error {
+		var err error
+		roots, err = loadRootCAs(path)
+		return err
+	})
 	flag.Parse()
 	u, err := url.Parse(*endpoint)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		fmt.Fprintln(os.Stderr, "endpoint must be an HTTP or HTTPS URL without credentials, query or fragment")
+		os.Exit(1)
+	}
+	if roots != nil && u.Scheme != "https" {
+		fmt.Fprintln(os.Stderr, "-ca-file requires an HTTPS endpoint")
 		os.Exit(1)
 	}
 	if *timeout <= 0 {
@@ -117,6 +128,7 @@ func Do() {
 		Client: &ElasticsearchClient{
 			endpoint: u.JoinPath("_cluster", "health").String(),
 			timeout:  *timeout,
+			rootCAs:  roots,
 			username: *username,
 			password: *password,
 		},

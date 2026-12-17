@@ -23,7 +23,15 @@ command = "/usr/local/bin/mackerel-plugin-elasticsearch -endpoint http://localho
 - Basic 認証を使う場合は `-username` と `-password` を指定します。コマンドラインの引数は他の利用者から見える場合があります。
 - `-metric-key-prefix` で既定の `elasticsearch` を変更できます。
 
-現時点では HTTPS 接続時にサーバー証明書を検証しません。接続先を確認できないネットワークでは認証情報を送らないでください。
+### HTTPS の証明書検証
+
+`-ca-file` を指定したときだけ、指定した PEM ファイル内の証明書を信頼してサーバー証明書と接続先のホスト名を検証します。OS の信頼ストアは併用しません。未指定時は従来どおり検証を省略するため、認証情報を送る場合は `-ca-file` を指定してください。
+
+```sh
+./mackerel-plugin-elasticsearch -endpoint https://es.example.com:9200 -ca-file /etc/mackerel-agent/es-ca.pem
+```
+
+HTTP の URL に `-ca-file` を指定した場合や、ファイルを読み込めない場合、有効な証明書が 1 枚もない場合はエラーで終了します。検証に失敗した場合もメトリックを出力せずに終了します。
 
 ## 更新前の確認
 
